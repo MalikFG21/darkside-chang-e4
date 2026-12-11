@@ -8,7 +8,8 @@ from datetime import datetime
 from pathlib import Path
 
 
-OUTPUT = Path(__file__).resolve().parent / "Результаты" / "KSP"
+ROOT = Path(__file__).resolve().parents[1]
+OUTPUT = ROOT / "results" / "KSP"
 SOURCE = "KSP / kRPC 0.8.0"
 HEADER = (
     "Источник", "Корабль", "Тело", "Состояние", "UT, с", "MET, с",
