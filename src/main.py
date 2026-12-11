@@ -13,7 +13,8 @@ import model
 from insertion import circularize
 
 
-OUTPUT = Path(__file__).resolve().parent / "Результаты"
+ROOT = Path(__file__).resolve().parents[1]
+OUTPUT = ROOT / "results"
 BLUE = "#185A95"
 ORANGE = "#B34B16"
 INK = "#182F42"
