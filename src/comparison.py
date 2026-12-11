@@ -10,7 +10,8 @@ import model
 from insertion import reconstruct
 
 
-DATA = Path(__file__).resolve().parent / "Результаты" / "KSP"
+ROOT = Path(__file__).resolve().parents[1]
+DATA = ROOT / "results" / "KSP"
 
 
 def load_flight():
