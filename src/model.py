@@ -38,7 +38,8 @@ CHEETAH_THRUST = 125_000
 TERRIER_THRUST = 60_000
 TERRIER_ISP = 345
 CHAPTER_BRAKE_HEIGHT = 9500
-CRAFT = Path(__file__).with_name("Chang'e 4  fin.craft")
+ROOT = Path(__file__).resolve().parents[1]
+CRAFT = ROOT / "ksp" / "Chang'e 4  fin.craft"
 
 
 def read_tanks() -> dict[int, float]:
