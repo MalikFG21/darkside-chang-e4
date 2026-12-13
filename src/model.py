@@ -27,19 +27,24 @@ AREA = 15.2
 DRAG = 0.2
 
 START_MASS = 63_746
-CORE_MASS = 41_606
+BURNOUT_MASS = 41_606
+CONTROL_MASS = 25_606
+ASSUMED_STACK_MASS = 41_606
 UPPER_MASS = 13_991
 PROBE_MASS = 3949
 THUD_VAC = 120_000
-THUD_SEA = 108_200
+THUD_SEA = 108_197
 THUD_ISP = 305
 CHEETAH_ISP = 355
 CHEETAH_THRUST = 125_000
 TERRIER_THRUST = 60_000
 TERRIER_ISP = 345
-CHAPTER_BRAKE_HEIGHT = 9500
+EARLIER_BRAKE_HEIGHT = 9500
 ROOT = Path(__file__).resolve().parents[1]
 CRAFT = ROOT / "ksp" / "Chang'e 4  fin.craft"
+BASE = "По таблице 4"
+TANKS = "По бакам .craft"
+CONTROL = "Со сбросом по главе"
 
 
 def read_tanks() -> dict[int, float]:
@@ -73,18 +78,19 @@ class Stage:
     engines: int
 
 
-def chapter_stages() -> tuple[Stage, Stage]:
-    return (Stage(START_MASS, START_MASS - CORE_MASS, 8),
-            Stage(CORE_MASS, CORE_MASS - UPPER_MASS, 4))
+def chapter_stages(separate=False) -> tuple[Stage, Stage]:
+    second_mass = CONTROL_MASS if separate else BURNOUT_MASS
+    return (Stage(START_MASS, START_MASS - BURNOUT_MASS, 8),
+            Stage(second_mass, second_mass - UPPER_MASS, 4))
 
 
 def craft_stages(tanks: dict[int, float]) -> tuple[Stage, Stage]:
     side = tanks[8]
     core = tanks[6]
-    if not 0 < side < core or side > START_MASS - CORE_MASS or core > CORE_MASS - UPPER_MASS:
+    if not 0 < side < core or side > START_MASS - ASSUMED_STACK_MASS or core > ASSUMED_STACK_MASS - UPPER_MASS:
         raise ValueError("Запасы баков несовместимы с принятыми массами ступеней.")
     return (Stage(START_MASS, 2 * side, 8),
-            Stage(CORE_MASS - side, core - side, 4))
+            Stage(ASSUMED_STACK_MASS - side, core - side, 4))
 
 
 @dataclass
@@ -97,7 +103,7 @@ class Trace:
 
 def ascent_angle(height: float) -> float:
     fraction = (KERBIN_ALTITUDE - height) / (KERBIN_ALTITUDE - TURN_START)
-    return pi / 2 * sqrt(min(1, max(0, fraction)))
+    return pi / 2 * min(1, max(0, fraction))
 
 
 def ascent(stages: tuple[Stage, Stage], rtol=1e-9) -> list[Trace]:
@@ -208,8 +214,8 @@ def landing(speed: float, fuel: float, rtol=1e-9) -> Braking:
         return Trace(times, height - travel, velocity, PROBE_MASS - flow * times)
 
     chapter_trace = None
-    if distance >= CHAPTER_BRAKE_HEIGHT:
-        contact_time = bisect(lambda t: sol.sol(t)[0] - CHAPTER_BRAKE_HEIGHT, 0, stop)
-        chapter_trace = profile(contact_time, CHAPTER_BRAKE_HEIGHT)
+    if distance >= EARLIER_BRAKE_HEIGHT:
+        contact_time = bisect(lambda t: sol.sol(t)[0] - EARLIER_BRAKE_HEIGHT, 0, stop)
+        chapter_trace = profile(contact_time, EARLIER_BRAKE_HEIGHT)
 
     return Braking(profile(stop, distance), distance, chapter_trace, float(sol.sol(min(32, stop))[1]))

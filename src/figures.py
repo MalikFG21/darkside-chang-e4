@@ -47,25 +47,26 @@ def observations(ax, points, field, offset=0, scale=1):
         ax.scatter(times, values, s=42, color=INK, edgecolor="white", linewidth=0.9, zorder=5)
 
 
-def plot_comparison(output, profiles, points, hud, automatic, replay):
+def plot_comparison(output, profiles, points, hud, missions, replay):
     kerbin = [r for r in points if r["body"] == "Kerbin"]
     surface = [r for r in kerbin if r["speed_mode"] == "Поверхность"]
     orbital = [r for r in kerbin if r["speed_mode"] == "Орбита" and r["met_s"] <= 306]
     fig, axes = panels(
         "Взлёт с Кербина и отделение боковых блоков",
         "На 100-й секунде миссии индикатор ступени переключился с 7 на 6.",
-        [("По главе Михаила", BLUE, "-"), ("По бакам корабля", ORANGE, "-"),
+        [(model.BASE, BLUE, "-"), (model.TANKS, ORANGE, "-"), (model.CONTROL, GREEN, "--"),
          ("Показания KSP", INK, "None")])
-    for stages, color in zip(profiles.values(), (BLUE, ORANGE)):
-        for stage in stages:
-            axes[0].plot(stage.time, stage.height / 1000, lw=2.8, color=color)
-            axes[1].plot(stage.time, stage.speed, lw=2.8, color=color)
+    for label, color, style in [(model.BASE, BLUE, "-"), (model.TANKS, ORANGE, "-"),
+                                (model.CONTROL, GREEN, "--")]:
+        for stage in profiles[label]:
+            axes[0].plot(stage.time, stage.height / 1000, lw=2.8, color=color, ls=style)
+            axes[1].plot(stage.time, stage.speed, lw=2.8, color=color, ls=style)
     observations(axes[0], kerbin, "altitude_asl_m", points[0]["altitude_asl_m"], 1000)
     observations(axes[1], surface, "speed_m_s")
     for ax, top, end in zip(axes, [56, 1250], [116, 109]):
         ax.set(xlim=(-2, end), ylim=(-top * 0.025, top))
-        for stages, color, label in zip(profiles.values(), (BLUE, ORANGE), ("69 с", "99,73 с")):
-            t = stages[0].time[-1]
+        for key, color, label in [(model.BASE, BLUE, "69 с"), (model.TANKS, ORANGE, "99,73 с")]:
+            t = profiles[key][0].time[-1]
             ax.axvline(t, color=color, linestyle=":", linewidth=1.5)
             ax.text(t - 1.7, top * 0.93, label, ha="right", color=color, weight="bold", fontsize=11)
     finish(fig, axes, output / "Сравнение.png",
@@ -74,23 +75,24 @@ def plot_comparison(output, profiles, points, hud, automatic, replay):
 
     fig, axes = panels(
         "Довыведение верхней ступенью",
-        "Расчёт по бакам продолжается с 130,9 с. Для реконструкции начальные условия взяты из кадра на 169 с.",
-        [("По бакам, полная тяга", ORANGE, "-"), ("Реконструкция по индикатору Δv", GREEN, "-"),
+        "Полная тяга до круговой орбиты в двух расчётах. Реконструкция начинается с кадра на 169-й секунде.",
+        [(model.TANKS, ORANGE, "-"), (model.CONTROL, GREEN, "--"), ("Реконструкция по Δv", BLUE, "-"),
          ("Показания KSP", INK, "None")])
     for ax, field, observed, scale in zip(axes, ("height", "speed"),
                                            ("altitude_asl_m", "speed_m_s"), (1000, 1)):
-        for flight, color in [(automatic, ORANGE), (replay, GREEN)]:
-            ax.plot(flight.time, getattr(flight, field)/scale, lw=2.8, color=color)
+        for flight, color, style in [(missions[model.TANKS][0], ORANGE, "-"),
+                                     (missions[model.CONTROL][0], GREEN, "--"), (replay, BLUE, "-")]:
+            ax.plot(flight.time, getattr(flight, field)/scale, lw=2.8, color=color, ls=style)
         observations(ax, [p for p in orbital if p["met_s"] >= 131], observed, 0, scale)
         ax.set_xlim(126, 312)
         ax.axvline(169, color=MUTED, lw=1.1, ls=":")
     axes[0].axhline(model.ATMOSPHERE_TOP / 1000, color=MUTED, lw=1.2, ls="--")
-    axes[0].text(215, 71.4, "Граница атмосферы", color=MUTED, fontsize=10)
-    axes[0].set_ylim(58, 103)
+    axes[0].text(235, 66.8, "Граница атмосферы", color=MUTED, fontsize=10)
+    axes[0].set_ylim(51, 101)
     axes[1].set_ylim(800, 2400)
     finish(fig, axes, output / "Довыведение.png",
            ["Высота над нулевым уровнем, км", "Орбитальная скорость, м/с"],
-           "В расчёте по бакам ноль высоты условно совпадает с площадкой. Разность уровней 91 м мала в масштабе графика.")
+           "В расчётах ноль высоты условно совпадает с площадкой. Разность уровней 91 м мала в масштабе графика.")
 
     fig, axes = panels(
         "Орбиты и снижение к поверхности Муны",

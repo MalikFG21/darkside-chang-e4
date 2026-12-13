@@ -117,13 +117,15 @@ def write_errors(path, records, orbit_rows):
                                  number(absolute), number(percent), note, p["evidence"], p["evidence_row"]])
 
 
-def write_flights(path, automatic, replay):
+def write_flights(path, missions, replay):
     with path.open("w", encoding="utf-8-sig", newline="") as stream:
         writer = csv.writer(stream, delimiter=";")
         writer.writerow(["Расчётный сценарий", "MET, с", "Высота, м", "Скорость, м/с",
                          "Радиальная, м/с", "Поперечная, м/с", "Масса, кг", "Тяга на участке, Н",
                          "Угол к горизонту, град"])
-        for label, flight in [("По бакам", automatic), ("Реконструкция по видео", replay)]:
+        flights = {label: flight for label, (flight, _) in missions.items()}
+        flights["Реконструкция по видео"] = replay
+        for label, flight in flights.items():
             for i, t in enumerate(flight.time):
                 values = [t, flight.height[i], flight.speed[i], flight.radial[i],
                           flight.tangential[i], flight.mass[i],
@@ -143,11 +145,9 @@ def errors(rows, measurement):
     return values
 
 
-def comparison_report(profiles, tanks, points, hud, records, orbit_rows, automatic, replay, onward):
+def comparison_report(profiles, tanks, points, hud, records, orbit_rows, missions, replay, braking):
     orbit = model.transfer(tanks[4])
-    used = automatic.mass[0] - automatic.mass[-1]
-    cost = model.delta_v(model.CHEETAH_ISP, model.UPPER_MASS, used)
-    reserve = onward.available - onward.departure - onward.capture
+    control = profiles[model.CONTROL][-1]
     low, high = replay.apses()
     by_time = {p["met_s"]: p for p in points}
     parking = hud[306]
@@ -160,8 +160,8 @@ def comparison_report(profiles, tanks, points, hud, records, orbit_rows, automat
         "# Сравнение полёта «Чанъэ-4» с KSP",
         "",
         "На 100-й секунде миссии меняется ступень. Расчёт с раздельными баками даёт "
-        f"{number(profiles['Оценка по бакам .craft'][0].time[-1])} с. Таблица Михаила даёт "
-        f"{number(profiles['По главе Михаила'][0].time[-1])} с. "
+        f"{number(profiles[model.TANKS][0].time[-1])} с. По таблице 4 топливо первого участка "
+        f"вырабатывается за {number(profiles[model.BASE][0].time[-1])} с. "
         "Таймер показывает целые секунды. Совпадение времени одного события "
         "не подтверждает всю траекторию.",
         "",
@@ -176,22 +176,33 @@ def comparison_report(profiles, tanks, points, hud, records, orbit_rows, automat
         "В расчёте нет вращения планеты. Для скорости берём режим «Поверхность» до переключения "
         "на 107-й секунде. Пропуски не заполняем. У каждой модели своя длительность.",
         "",
+        "По формуле (7) исправленной главы угол линейно уменьшается от 90° на 2,5 км до 0° на 70 км. "
+        "Сопоставляем три варианта при полной тяге на общих интервалах времени.",
+        "",
+        "- Таблица 4. При выгорании до сброса остаётся 41 606 кг. Скачок массы в базе опущен.",
+        "- По бакам. Параллельная работа двух групп расходует 32 000 кг. "
+        "При условной массе центра с верхними ступенями и полным баком 41 606 кг "
+        "сброс меняет массу с 31 746 до 25 606 кг. В центре остаётся 5000 кг смеси.",
+        "- Контроль из конца главы. На границе участков задан переход 41 606 → 25 606 кг, "
+        f"вторая ступень работает {number(control.time[-1]-control.time[0])} с. "
+        f"На выходе {number(control.height[-1]/1000)} км и {number(control.speed[-1])} м/с. "
+        "Перепад 16 т в этом варианте задан условно. В сборке 16 т относятся к смеси в боковых баках.",
+        "",
         "| Сценарий | Величина | Число пар | Средняя абсолютная разница | Максимум |",
         "|---|---|---:|---:|---:|",
     ]
-    for label in profiles:
-        for quantity, unit in [("Высота", "м"), ("Скорость", "м/с")]:
-            values = errors([r for r in records if r.scenario == label], quantity)
-            lines.append(f"| {label} | {quantity} | {len(values)} | {number(mean(values))} {unit} "
-                         f"| {number(max(values))} {unit} |")
     common_end = min(segments[-1].time[-1] for segments in profiles.values())
     common = [r for r in records if r.point["met_s"] <= common_end]
-    paired = [errors([r for r in common if r.scenario == label], "Высота") for label in profiles]
+    for label in profiles:
+        for quantity, unit in [("Высота", "м"), ("Скорость", "м/с")]:
+            values = errors([r for r in common if r.scenario == label], quantity)
+            lines.append(f"| {label} | {quantity} | {len(values)} | {number(mean(values))} {unit} "
+                         f"| {number(max(values))} {unit} |")
     lines += [
         "",
-        f"На одних и тех же {len(paired[0])} кадрах до {number(common_end)} с среднее "
-        f"отклонение высоты по главе равно {number(mean(paired[0]))} м, по бакам — "
-        f"{number(mean(paired[1]))} м. В обоих расчётах принята полная тяга. "
+        f"В сводке использованы общие кадры до {number(common_end)} с, в CSV — все доступные пары. "
+        "По высоте и скорости на общих кадрах ближе контрольный вариант. "
+        "Момент отделения лучше воспроизводит расчёт по бакам. "
         "Между 116 и 147 с орбитальная скорость на видео падает с 1101,2 до 934,0 м/с. "
         "По пояснению Яна, центральные двигатели после сброса боковых блоков работали "
         "на полной тяге. Решение о выключении он принял по высоте на карте.",
@@ -202,8 +213,7 @@ def comparison_report(profiles, tanks, points, hud, records, orbit_rows, automat
         "Пауза около 31 с объясняет значительную часть разницы между расчётным началом работы "
         "верхней ступени и первым кадром с её факелом. На 01:25 видео (MET 117 с), уже "
         "после выключения, на панели «Орбита» апоцентр равен 84,9898 км. "
-        "Ян не назвал точное целевое значение. "
-        "Остаток 10,65 м/с относится к расчётному сценарию с непрерывной тягой.",
+        "Ян не назвал точное целевое значение.",
         "",
         "В CSV абсолютная разница равна |расчёт − KSP|. Для процента делим её на модуль "
         "показания KSP и умножаем на 100. При нуле поле пустое. На старте сдвиг времени и округление "
@@ -211,22 +221,27 @@ def comparison_report(profiles, tanks, points, hud, records, orbit_rows, automat
         "",
         "## 2. Довыведение и запас топлива",
         "",
-        "Вариант по бакам продолжен от конца центральной ступени без скачка высоты и скорости. "
-        "После сброса блока масса равна 13 991 кг. Из двух условий круговой орбиты найдены "
-        "длительность работы двигателя и постоянный угол относительно местного горизонта. "
-        "Это один расчётный сценарий с полной тягой и без пауз.",
+        "Расчёт Михаила начинается с готовой круговой орбиты 70 км при полном баке. "
+        f"После разгона и захвата у него остаётся {number(orbit.available-orbit.departure-orbit.capture)} м/с. "
+        "Затраты на выход с поверхности на орбиту в этот баланс не входят.",
         "",
-        f"- Начало на {number(automatic.time[0])} с, длительность {number(automatic.time[-1] - automatic.time[0])} с, "
-        f"угол {number(automatic.pitch[0])}°. Получены {number(automatic.height[-1]/1000,3)} км, "
-        f"{number(automatic.speed[-1])} м/с и радиальная скорость около нуля.",
-        f"- На довыведение израсходовано {number(used)} кг смеси и {number(cost)} м/с. "
-        f"Осталось {number(tanks[4]-used)} кг и {number(onward.available)} м/с.",
-        f"- Для перелёта с полученной орбиты требуется {number(onward.departure)} м/с, "
-        f"для захвата на круговую орбиту Муны 10 км — {number(onward.capture)} м/с. "
-        f"Баланс верхней ступени после этих манёвров равен **{number(reserve)} м/с**. "
-        "При таком малом остатке даже небольшое изменение исходных данных существенно.",
-        f"- В исходной задаче Михаила отсчёт начинается с готовой круговой орбиты 70 км "
-        f"при полных баках. Там остаток равен {number(orbit.available-orbit.departure-orbit.capture)} м/с.",
+        "Для двух вариантов со сбросом продолжили движение от конца центральной ступени. "
+        "При массе 13 991 кг подбираем длительность полной тяги и постоянный угол к горизонту "
+        "до нулевой радиальной и круговой поперечной скорости. Это дополнительные расчёты программы. "
+        "Разность модулей скоростей около 452 м/с в контрольном примере не учитывает "
+        "направление движения, изменение высоты и длительность работы двигателя.",
+        "",
+        "| Сценарий | Старт, с | Работа, с | Угол, ° | Орбита, км | Топливо на довыведение, кг "
+        "| Довыведение, м/с | Разгон, м/с | Захват, м/с | Остаток, м/с |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+    ]
+    for label, (flight, onward) in missions.items():
+        values = (flight.time[0], flight.time[-1]-flight.time[0], flight.pitch[0],
+                  flight.height[-1]/1000, flight.mass[0]-flight.mass[-1],
+                  orbit.available-onward.available, onward.departure, onward.capture,
+                  onward.available-onward.departure-onward.capture)
+        lines.append(f"| {label} | " + " | ".join(number(v) for v in values) + " |")
+    lines += [
         "",
         "## 3. Что показывает видео",
         "",
@@ -244,9 +259,10 @@ def comparison_report(profiles, tanks, points, hud, records, orbit_rows, automat
                      f"| {number(absolute,digits)} | {number(percent)} % |")
 
     for label, stages in profiles.items():
-        event(f"Сброс боковых блоков, с ({label})", stages[0].time[-1], 100)
-    event("Верхняя ступень, с (по бакам и первый кадр с факелом)", automatic.time[0], 169)
-    event("Расход Δv на довыведение, м/с (по бакам)", cost, actual_cost)
+        event(f"Конец первого участка и видимый сброс, с ({label})", stages[0].time[-1], 100)
+    for label, (flight, onward) in missions.items():
+        event(f"Верхняя ступень и первый кадр с факелом, с ({label})", flight.time[0], 169)
+        event(f"Расход Δv на довыведение, м/с ({label})", orbit.available-onward.available, actual_cost)
     event("Перицентр Кербина, км (глава)", 70, parking["pe_km"])
     event("Апоцентр Кербина, км (глава)", 70, parking["ap_km"])
     event("Разгон к Муне, м/с (глава)", orbit.departure, actual_departure)
@@ -287,16 +303,22 @@ def comparison_report(profiles, tanks, points, hud, records, orbit_rows, automat
         f"{number(low/1000)}–{number(high/1000)} км, в игре "
         f"{number(parking['pe_km'])}–{number(parking['ap_km'])} км. "
         "Все массы, тяга и составляющие скорости в этом разделе расчётные. "
-        "[Численные траектории](Довыведение.csv) содержат оба сценария.",
+        "[Численные траектории](Довыведение.csv) содержат два расчёта и реконструкцию.",
         "",
         "## 5. Посадка на Муну",
         "",
         "В 16:04 и 16:05 видео полная скорость относительно поверхности равна 8,0 и 2,0 м/с. "
         "В 16:21 она падает до 0,1 м/с. На экране высота 5236 м над нулевым уровнем Муны. "
-        "В уравнении (22) нужна вертикальная составляющая и расстояние до рельефа. "
+        "Для проверки уравнений (21)–(22) нужны вертикальная скорость и расстояние до рельефа. "
         "Поэтому относительную ошибку скорости касания не вычисляем. "
-        "Расчёт 249,38 м/с при старте торможения с 9,5 км проверяет гипотезу, что все "
-        "577,61 м/с направлены вниз. Видео показывает многоэтапное торможение и разворот.",
+        "На видео есть и торможение, и разворот.",
+        "",
+        f"В таблице 4 для вертикального торможения берём {number(orbit.surface_speed)} м/с вниз "
+        f"и массу {model.PROBE_MASS} кг. До нулевой скорости получаем {number(braking.distance/1000,3)} км, "
+        f"{number(braking.trace.time[-1])} с, расход {number(model.PROBE_MASS-braking.trace.mass[-1])} кг, "
+        f"остаточную массу {number(braking.trace.mass[-1])} кг. Прежних 9,5 км при этих условиях мало. "
+        "Путь до остановки больше высоты исходной орбиты 10 км, поэтому здесь проверяется "
+        "отдельная одномерная задача. Чтобы связать её со сходом, нужна траектория в двух измерениях.",
         "",
         "Оценим среднюю вертикальную скорость по изменению высоты ASL между кадрами. "
         "Знак минус соответствует снижению. Последний столбец показывает модуль полной "
@@ -323,13 +345,13 @@ def comparison_report(profiles, tanks, points, hud, records, orbit_rows, automat
     return "\n".join(lines) + "\n"
 
 
-def run(output, tanks, profiles, automatic, onward):
+def run(output, tanks, profiles, missions, braking):
     points, hud = load_flight()
     replay = reconstruct(points, hud, tanks[4])
     records = compare(points, profiles)
     orbit_rows = orbit_comparisons(points, replay)
     write_errors(output / "Сравнение.csv", records, orbit_rows)
-    write_flights(output / "Довыведение.csv", automatic, replay)
-    report = comparison_report(profiles, tanks, points, hud, records, orbit_rows, automatic, replay, onward)
+    write_flights(output / "Довыведение.csv", missions, replay)
+    report = comparison_report(profiles, tanks, points, hud, records, orbit_rows, missions, replay, braking)
     (output / "Сравнение.md").write_text(report, encoding="utf-8")
     return points, hud, replay

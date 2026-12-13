@@ -1,0 +1,25 @@
+Обновление кода проекта darkside
+
+Распакуйте архив в корневую папку локального репозитория darkside-chang-e4.
+Разрешите замену файлов.
+
+Будут обновлены:
+src/main.py
+src/model.py
+src/insertion.py
+src/comparison.py
+src/figures.py
+src/telemetry.py
+src/flight_log.py
+tests/test_model.py
+
+Папки и пути уже адаптированы под структуру проекта:
+ksp/Chang'e 4  fin.craft
+results/
+results/KSP/
+
+После копирования в Git Bash из корня проекта выполните:
+PYTHONPATH=src python -m unittest discover -s tests -v
+PYTHONPATH=src python src/main.py
+
+Не выполняйте git add/commit/push, пока не проверите вывод команд.

@@ -98,6 +98,12 @@ def circularize(end: model.Trace, fuel: float) -> Flight:
     return flight
 
 
+def plan_transfer(end, fuel):
+    flight = circularize(end, fuel)
+    remaining = fuel - (flight.mass[0] - flight.mass[-1])
+    return flight, model.transfer(remaining, flight.height[-1], flight.mass[-1])
+
+
 def inferred_mass(remaining_dv, fuel):
     return (model.UPPER_MASS - fuel) * exp(remaining_dv / EXHAUST)
 
